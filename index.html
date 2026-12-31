@@ -89,7 +89,7 @@
           <div class="chart-box"><canvas id="curveChart"></canvas></div>
         </section>
         <section class="panel">
-          <h2>3년·10년물 금리 추이 (주간, 최근 12주)</h2>
+          <h2>3년·10년물 금리 추이 (일간, 최근 <span class="tdays">90</span>일)</h2>
           <div class="chart-box"><canvas id="yieldChart"></canvas></div>
         </section>
       </div>
@@ -100,7 +100,7 @@
   <div class="pdf-page" id="pg2">
     <main class="wrap">
       <section class="panel">
-        <h2>원/달러 · 엔/달러 환율 추이 (주간, 최근 12주)</h2>
+        <h2>원/달러 · 엔/달러 환율 추이 (일간, 최근 <span class="tdays">90</span>일)</h2>
         <p class="note">왼쪽 축: 원/달러(USD/KRW, 원) · 오른쪽 축: 엔/달러(JPYUSD, 엔)</p>
         <div class="chart-box"><canvas id="fxChart"></canvas></div>
       </section>
@@ -116,7 +116,7 @@
           </table>
         </section>
         <section class="panel">
-          <h2>스프레드 추이 (주간, 최근 12주)</h2>
+          <h2>스프레드 추이 (일간, 최근 <span class="tdays">90</span>일)</h2>
           <div class="chart-box"><canvas id="creditChart"></canvas></div>
         </section>
       </div>
@@ -134,7 +134,8 @@
    설정
    ============================================================ */
 const SHOW_SAMPLE_BADGE = true;    // 실제 데이터를 쓰면 false로 바꾸세요
-const DATA_FILE = "data.xlsx";     // GitHub에 함께 올려 둔 엑셀 파일 이름
+const DATA_FILE = "data.xlsx";
+const TREND_DAYS = 90;            // 추이 그래프 기간(일). 60, 180 등으로 바꿀 수 있음     // GitHub에 함께 올려 둔 엑셀 파일 이름
 
 Chart.defaults.animation = false;
 Chart.defaults.maintainAspectRatio = false;
@@ -247,16 +248,11 @@ function buildModel(data) {
 let charts = [];
 function newChart(id, cfg) { charts.push(new Chart(document.getElementById(id), cfg)); }
 
-// 주 단위: 같은 주(월~일)의 마지막 기준일을 대표값으로 사용, 최근 12주
-function weeklyDates(m, weeks = 12) {
-  const byWeek = {};
-  m.dates.forEach(d => {
-    const t = new Date(d + "T00:00:00Z");
-    const shift = (t.getUTCDay() + 6) % 7;
-    const monday = new Date(t.getTime() - shift * 86400000).toISOString().slice(0, 10);
-    if (!byWeek[monday] || d > byWeek[monday]) byWeek[monday] = d;
-  });
-  return Object.keys(byWeek).sort().slice(-weeks).map(k => byWeek[k]);
+// 일 단위 추이: 최근 기준일로부터 TREND_DAYS일(달력 기준) 안의 모든 기준일
+function trendDates(m) {
+  const end = new Date(m.latest + "T00:00:00Z");
+  const start = new Date(end.getTime() - TREND_DAYS * 86400000).toISOString().slice(0, 10);
+  return m.dates.filter(d => d > start);
 }
 
 const fmtNum = (v, d = 2) => Number(v).toLocaleString("ko-KR", { minimumFractionDigits: d, maximumFractionDigits: d });
@@ -314,18 +310,25 @@ function drawCurve(m) {
     data: {
       labels: TENORS,
       datasets: COUNTRIES.map(c => ({
-        label: c.name,
+        label: c.name === "일본" ? "일본 (오른쪽 축)" : c.name,
+        yAxisID: c.name === "일본" ? "y1" : "y",
         data: TENORS.map(t => { const b = m.bond(m.latest, c.name, t); return b ? b.값 : null; }),
-        borderColor: c.color, backgroundColor: c.color, tension: 0.3, spanGaps: true
+        borderColor: c.color, backgroundColor: c.color, tension: 0.3, spanGaps: true,
+        borderDash: c.name === "일본" ? [6, 4] : []
       }))
     },
-    options: { plugins: { legend: { position: "bottom" } },
-               scales: { y: { title: { display: true, text: "금리(%)" } } } }
+    options: {
+      plugins: { legend: { position: "bottom" } },
+      scales: {
+        y:  { position: "left",  title: { display: true, text: "한국·미국 (%)" } },
+        y1: { position: "right", title: { display: true, text: "일본 (%)" }, grid: { drawOnChartArea: false } }
+      }
+    }
   });
 }
 
 function drawYieldTrend(m) {
-  const dates = weeklyDates(m);
+  const dates = trendDates(m);
   const datasets = [];
   COUNTRIES.filter(c => c.name !== "일본").forEach(c => {
     [["3Y", [6, 4]], ["10Y", []]].forEach(([t, dash]) => {
@@ -346,7 +349,7 @@ function drawYieldTrend(m) {
 }
 
 function drawFxDual(m) {
-  const dates = weeklyDates(m);
+  const dates = trendDates(m);
   newChart("fxChart", {
     type: "line",
     data: {
@@ -386,7 +389,7 @@ function renderCredit(m) {
 }
 
 function drawCredit(m) {
-  const dates = weeklyDates(m);
+  const dates = trendDates(m);
   const palette = ["#d62828", "#1f3a68", "#2a9d8f", "#ffb703"];
   newChart("creditChart", {
     type: "line",
@@ -418,6 +421,7 @@ function render(result) {
     `${longDate(m.latest)} 기준` + (result.source ? ` · ${result.source}` : "");
   document.getElementById("badge").style.display = (SHOW_SAMPLE_BADGE || result.sample) ? "" : "none";
 
+  document.querySelectorAll(".tdays").forEach(e => e.textContent = TREND_DAYS);
   renderKpis(m);
   renderBondPanels(m);
   drawCurve(m);
